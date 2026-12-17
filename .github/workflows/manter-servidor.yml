@@ -1,0 +1,35 @@
+# O plano gratuito do Supabase pausa o projeto depois de 7 dias sem uso, e aí nenhuma licença
+# valida. Esta chamada diária mantém o servidor de licenças do ClickFlow acordado.
+# Ela só consulta uma chave que não existe: não lê nem altera dado de ninguém.
+name: manter-servidor
+
+on:
+  schedule:
+    - cron: '17 9 * * *' # todo dia, 06:17 de Brasília
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  chamar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar o servidor de licenças
+        env:
+          URL: https://pcimgusbyxabffpgbbqb.supabase.co
+          CHAVE_PUBLICA: sb_publishable_Qa6NgDMQXYZ-bXWymOmW-Q_qq13LyV2
+        run: |
+          status=$(curl -s -o resposta.json -w '%{http_code}' --max-time 60 --retry 3 --retry-all-errors \
+            -X POST "$URL/functions/v1/validar" \
+            -H "Content-Type: application/json" -H "apikey: $CHAVE_PUBLICA" -H "Authorization: Bearer $CHAVE_PUBLICA" \
+            -d '{"chave":"CF-AAAA-AAAA-AAAA-AAAA","maquina":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}')
+          cat resposta.json; echo
+          # 404 "Chave inválida" é a resposta certa: o servidor acordou e consultou o banco.
+          if [ "$status" != "404" ]; then echo "Resposta inesperada do servidor: HTTP $status"; exit 1; fi
+      # O GitHub desliga agendamentos de repositórios sem commits há 60 dias. Reativar a cada
+      # execução zera essa contagem.
+      - name: Manter o agendamento ligado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/manter-servidor.yml/enable"
